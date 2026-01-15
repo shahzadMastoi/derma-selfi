@@ -1,6 +1,6 @@
 
 import React from 'react';
-import SelfieCapture from './components/SelfieCapture';
+import SelfieCapture from './components/SelfieCapture.tsx';
 
 const App: React.FC = () => {
   return (

@@ -16,6 +16,7 @@ const SelfieCapture: React.FC = () => {
   // Camera & Stream states
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [cameraEnabled, setCameraEnabled] = useState<boolean>(true);
   
   // UI states
   const [saveStatus, setSaveStatus] = useState<boolean>(false);
@@ -25,39 +26,62 @@ const SelfieCapture: React.FC = () => {
   const [analysisResults, setAnalysisResults] = useState<AnalysisResults | null>(null);
 
   /**
-   * Initialize camera on mount.
+   * Stops the current camera stream and cleans up tracks.
+   */
+  const stopCamera = useCallback(() => {
+    if (stream) {
+      stream.getTracks().forEach(track => track.stop());
+      setStream(null);
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  }, [stream]);
+
+  /**
+   * Requests camera access and starts the video stream.
+   */
+  const startCamera = useCallback(async () => {
+    try {
+      setError(null);
+      const mediaStream = await navigator.mediaDevices.getUserMedia({ 
+        video: { 
+          facingMode: 'user',
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        }, 
+        audio: false 
+      });
+      
+      setStream(mediaStream);
+      
+      if (videoRef.current) {
+        videoRef.current.srcObject = mediaStream;
+      }
+    } catch (err) {
+      console.error("Error accessing camera:", err);
+      setError("Unable to access camera. Please check your browser permissions.");
+      setCameraEnabled(false);
+    }
+  }, []);
+
+  /**
+   * Manage camera lifecycle based on cameraEnabled state.
    */
   useEffect(() => {
-    const startCamera = async () => {
-      try {
-        const mediaStream = await navigator.mediaDevices.getUserMedia({ 
-          video: { 
-            facingMode: 'user',
-            width: { ideal: 1280 },
-            height: { ideal: 720 }
-          }, 
-          audio: false 
-        });
-        
-        setStream(mediaStream);
-        
-        if (videoRef.current) {
-          videoRef.current.srcObject = mediaStream;
-        }
-      } catch (err) {
-        console.error("Error accessing camera:", err);
-        setError("Unable to access camera. Please check your browser permissions.");
-      }
-    };
-
-    startCamera();
+    if (cameraEnabled) {
+      startCamera();
+    } else {
+      stopCamera();
+    }
 
     return () => {
+      // Cleanup tracks on unmount
       if (stream) {
         stream.getTracks().forEach(track => track.stop());
       }
     };
-  }, []);
+  }, [cameraEnabled]);
 
   /**
    * Captures the current frame, saves to LocalStorage, and shows preview.
@@ -66,7 +90,7 @@ const SelfieCapture: React.FC = () => {
     const video = videoRef.current;
     const canvas = canvasRef.current;
 
-    if (video && canvas) {
+    if (video && canvas && stream) {
       const width = video.videoWidth;
       const height = video.videoHeight;
       canvas.width = width;
@@ -81,7 +105,6 @@ const SelfieCapture: React.FC = () => {
           localStorage.setItem('userSelfie', dataUrl);
           setLastSavedImage(dataUrl);
           
-          // Reset analysis states when a new photo is taken
           setShowResults(false);
           setIsAnalyzing(false);
           setAnalysisResults(null);
@@ -93,7 +116,7 @@ const SelfieCapture: React.FC = () => {
         }
       }
     }
-  }, []);
+  }, [stream]);
 
   /**
    * Simulates skin analysis logic.
@@ -102,13 +125,12 @@ const SelfieCapture: React.FC = () => {
     setIsAnalyzing(true);
     setShowResults(false);
     
-    // 2-second simulation delay
     setTimeout(() => {
       const results: AnalysisResults = {
-        acneScore: Math.floor(Math.random() * 30) + 10, // 10-40% range for "score"
+        acneScore: Math.floor(Math.random() * 30) + 10,
         hydration: ['Critical', 'Low', 'Normal', 'Optimal', 'Plump'][Math.floor(Math.random() * 5)],
         texture: ['Smooth', 'Slightly Uneven', 'Rough', 'Dry Patching'][Math.floor(Math.random() * 4)],
-        glow: Math.floor(Math.random() * 50) + 50 // 50-100% range
+        glow: Math.floor(Math.random() * 50) + 50
       };
       setAnalysisResults(results);
       setIsAnalyzing(false);
@@ -118,21 +140,54 @@ const SelfieCapture: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="bg-slate-800 rounded-3xl overflow-hidden shadow-2xl border border-slate-700">
+      <div className="bg-slate-800 rounded-3xl overflow-hidden shadow-2xl border border-slate-700 transition-all duration-500">
         {/* Video Viewport */}
         <div className="relative aspect-video bg-black flex items-center justify-center overflow-hidden">
           {error ? (
             <div className="p-8 text-center">
               <p className="text-red-400 font-medium mb-4">{error}</p>
-              <button onClick={() => window.location.reload()} className="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg">Retry</button>
+              <button 
+                onClick={() => setCameraEnabled(true)} 
+                className="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg transition-colors"
+              >
+                Try Again
+              </button>
+            </div>
+          ) : !cameraEnabled ? (
+            <div className="flex flex-col items-center gap-4 animate-in fade-in zoom-in duration-300">
+              <div className="bg-slate-900 p-6 rounded-full border border-slate-700 text-slate-500">
+                <svg className="w-12 h-12" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
+                </svg>
+              </div>
+              <p className="text-slate-400 font-medium">Camera is disabled</p>
+              <button 
+                onClick={() => setCameraEnabled(true)}
+                className="px-6 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-full font-bold shadow-lg transition-all active:scale-95"
+              >
+                Turn On Camera
+              </button>
             </div>
           ) : (
             <>
               <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover scale-x-[-1]" />
+              
+              {/* Overlay indicators */}
               <div className="absolute top-4 left-4 flex items-center gap-2">
                 <div className="w-3 h-3 bg-red-500 rounded-full animate-pulse" />
                 <span className="text-xs font-bold tracking-widest text-white uppercase drop-shadow-md">Scanner Active</span>
               </div>
+
+              {/* Close Camera Button (Top Right) */}
+              <button 
+                onClick={() => setCameraEnabled(false)}
+                className="absolute top-4 right-4 p-2 bg-black/40 hover:bg-red-500/80 text-white rounded-full transition-all backdrop-blur-md group"
+                title="Turn off camera"
+              >
+                <svg className="w-5 h-5 group-hover:scale-110 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
             </>
           )}
         </div>
@@ -142,8 +197,8 @@ const SelfieCapture: React.FC = () => {
         <div className="p-6 flex flex-col items-center">
           <button
             onClick={takeSelfie}
-            disabled={!!error || !stream || isAnalyzing}
-            className="group relative px-8 py-4 bg-white text-slate-900 rounded-full font-bold text-lg shadow-xl transition-all active:scale-95 disabled:opacity-50 flex items-center gap-3"
+            disabled={!!error || !stream || isAnalyzing || !cameraEnabled}
+            className="group relative px-8 py-4 bg-white text-slate-900 rounded-full font-bold text-lg shadow-xl transition-all active:scale-95 disabled:opacity-30 disabled:grayscale flex items-center gap-3"
           >
             <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
