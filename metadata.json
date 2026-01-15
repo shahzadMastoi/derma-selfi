@@ -1,0 +1,7 @@
+{
+  "name": "Gemini Selfie Pro",
+  "description": "A high-performance selfie capture tool that utilizes browser media APIs to capture, process, and store high-quality images locally.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
